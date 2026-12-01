@@ -21,8 +21,7 @@ from matplotlib.colors import LinearSegmentedColormap, Normalize
 from scipy.interpolate import griddata
 
 import dwd_tempkarte as dwd
-from scale import (load_per_file_rgb_map, build_samples, cluster_palette,
-                   estimate_scale_offsets, compute_color_scale,
+from scale import (load_per_file_rgb_map, build_samples, compute_color_scale,
                    fit_color_spline_lab)
 
 
@@ -38,6 +37,12 @@ def tagesschau_cmap(per_file_path: str, anchor: str, max_offset_diff: float = 0.
     Returns:
         Tupel (cmap, t_min, t_max).
     """
+    # cluster_palette() und estimate_scale_offsets() gibt es in scale.py seit
+    # dem Umbau auf die Sommerskalen nicht mehr. Der Import steht deshalb
+    # hier und nicht am Modulkopf, damit render() und germany_mask() fuer
+    # andere Skripte importierbar bleiben.
+    from scale import cluster_palette, estimate_scale_offsets
+
     per_file = load_per_file_rgb_map(per_file_path)
     if anchor not in per_file:
         raise SystemExit(f"Ankerbild {anchor!r} nicht in {per_file_path}")

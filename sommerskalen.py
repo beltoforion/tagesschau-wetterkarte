@@ -139,15 +139,25 @@ def similarity_scan(t_a: np.ndarray, lab_a,
     return deltas, mean_de
 
 
+def _de_num(value: float, fmt: str = ".2f") -> str:
+    """Formatiert eine Zahl deutsch: Dezimalkomma und typografisches Minus."""
+    return format(value, fmt).replace(".", ",").replace("-", "−")
+
+
 def plot_comparison(scales: dict, deltas: np.ndarray, mean_de: np.ndarray,
                     best_delta: float, best_de: float,
                     output_dir: str,
                     filename: str = "sommer_skalenvergleich.png") -> None:
-    """Zeichnet den Vergleich der Sommerskalen und die Aehnlichkeitskurve.
+    """Zeichnet den Vergleich der Sommerskalen als Argumentation in drei Schritten.
 
-    Oben: beide kontinuierlichen Skalen auf gemeinsamer Temperaturachse.
-    Mitte: Skala 2026 um -delta-t* verschoben — die Baender liegen uebereinander.
-    Unten: mittlerer dE00 ueber der getesteten Verschiebung mit Minimum.
+    1. Beide kontinuierlichen Skalen auf gemeinsamer Temperaturachse; schraege
+       Hilfslinien verbinden t (aelterer Jahrgang) mit t + delta-t* (juengerer).
+    2. Juengere Skala um delta-t* zurueckgeschoben — dieselben Hilfslinien
+       stehen jetzt senkrecht.
+    3. Mittlerer dE00 ueber der getesteten Verschiebung mit Minimum.
+
+    Die Farbbalken zeigen die Skalen unveraendert; Akzentfarbe (firebrick)
+    traegt in allen drei Feldern nur die gefundene Verschiebung.
 
     Args:
         scales: Jahr -> (t_fine, rgb_fine) der kontinuierlichen Skalen.
@@ -160,54 +170,114 @@ def plot_comparison(scales: dict, deltas: np.ndarray, mean_de: np.ndarray,
     """
     (y_a, (t_a, rgb_a)), (y_b, (t_b, rgb_b)) = sorted(scales.items())
 
-    fig, (ax_raw, ax_shift, ax_de) = plt.subplots(
-        3, 1, figsize=(12, 9), height_ratios=[1.0, 1.0, 1.6],
-        constrained_layout=True)
+    accent = "firebrick"
+    shift_abs = _de_num(abs(best_delta))
+    shift_signed = _de_num(best_delta, "+.2f")
+    warmer = best_delta >= 0
+    word_temp = "höheren" if warmer else "niedrigeren"
+    word_dir = "links" if warmer else "rechts"
+
+    fig = plt.figure(figsize=(11, 8.6), constrained_layout=True)
+    fig.get_layout_engine().set(h_pad=0.09)
+    gs = fig.add_gridspec(3, 1, height_ratios=[1.0, 1.0, 1.0])
+    ax_raw = fig.add_subplot(gs[0])
+    ax_shift = fig.add_subplot(gs[1], sharex=ax_raw)
+    ax_de = fig.add_subplot(gs[2])
+
+    # senkrechte Aufteilung der Balkenfelder: aelterer Jahrgang oben,
+    # juengerer unten, dazwischen ein Zwischenraum fuer die Hilfslinien
+    bar_hi = (1.38, 2.0)
+    bar_lo = (0.0, 0.62)
+    gap_mid = (bar_lo[1] + bar_hi[0]) / 2.0
 
     def draw_bar(ax, t, rgb, y0, y1):
         gradient = np.clip(rgb / 255.0, 0, 1)[np.newaxis, :, :]
         ax.imshow(gradient, aspect="auto", interpolation="bilinear",
-                  extent=(float(t.min()), float(t.max()), y0, y1))
+                  extent=(float(t.min()), float(t.max()), y0, y1), zorder=3)
+
+    # Hilfslinien alle 5 K, soweit t und t + delta-t* in beiden Skalen liegen
+    guides = [float(t) for t in np.arange(np.ceil(t_a.min() / 5.0) * 5.0, t_a.max(), 5.0)
+              if t_a.min() < t and t_b.min() <= t + best_delta <= t_b.max()]
+    example = 20.0 if 20.0 in guides else (guides[len(guides) // 2] if guides else None)
+
+    def draw_guides(ax, offset):
+        for t in guides:
+            hot = t == example
+            ax.plot([t, t + offset], [bar_hi[0], bar_lo[1]], "-o",
+                    color=accent if hot else "0.35",
+                    linewidth=2.0 if hot else 1.0,
+                    markersize=5.0 if hot else 3.0, zorder=4, clip_on=False)
 
     x_lo = min(t_a.min(), t_b.min() - best_delta) - 1
     x_hi = max(t_a.max(), t_b.max()) + 1
 
-    # oben: beide Skalen unverschoben, direkt aneinander — die Verschiebung
-    # der Farbbaender ist an der Nahtstelle unmittelbar sichtbar
-    draw_bar(ax_raw, t_a, rgb_a, 0.0, 1.0)
-    draw_bar(ax_raw, t_b, rgb_b, 1.0, 2.0)
-    ax_raw.set_yticks([0.5, 1.5])
-    ax_raw.set_yticklabels([f"Sommer {y_a}", f"Sommer {y_b}"])
-    ax_raw.set_title("Rekonstruierte Sommerfarbskalen (gemessen)", fontsize=11, loc="left")
+    # Feld 1: beide Skalen unverschoben — die Hilfslinien laufen schraeg
+    draw_bar(ax_raw, t_a, rgb_a, *bar_hi)
+    draw_bar(ax_raw, t_b, rgb_b, *bar_lo)
+    draw_guides(ax_raw, best_delta)
+    if example is not None:
+        ax_raw.annotate(f"{shift_signed} K", xy=(example + best_delta / 2.0, gap_mid),
+                        xytext=(14 if warmer else -14, 0), textcoords="offset points",
+                        ha="left" if warmer else "right", va="center", fontsize=10)
+    ax_raw.set_yticks([sum(bar_lo) / 2.0, sum(bar_hi) / 2.0])
+    ax_raw.set_yticklabels([f"Sommer {y_b}", f"Sommer {y_a}"])
+    ax_raw.set_xlabel("Temperatur [°C]")
+    ax_raw.set_title(f"1. Gemessen: Die Farbbänder liegen {y_b} bei {word_temp} "
+                     f"Temperaturen als {y_a}", fontsize=11, loc="left")
 
-    # Mitte: Skala B um die gefundene Verschiebung zurueckgeschoben —
-    # die Naht verschwindet, die Skalen gehen ineinander ueber
-    draw_bar(ax_shift, t_a, rgb_a, 0.0, 1.0)
-    draw_bar(ax_shift, t_b - best_delta, rgb_b, 1.0, 2.0)
-    ax_shift.set_yticks([0.5, 1.5])
-    ax_shift.set_yticklabels([f"Sommer {y_a}", f"{y_b} − {best_delta:.2f} K"])
-    ax_shift.set_title(f"Skala {y_b} um Δt* = {best_delta:+.2f} K verschoben", fontsize=11, loc="left")
+    # Feld 2: juengere Skala zurueckgeschoben — die Hilfslinien stehen senkrecht
+    draw_bar(ax_shift, t_a, rgb_a, *bar_hi)
+    draw_bar(ax_shift, t_b - best_delta, rgb_b, *bar_lo)
+    draw_guides(ax_shift, 0.0)
+    # Pfeil vom urspruenglichen zum verschobenen Balkenende (auf der freien Seite)
+    x_from = float(t_b.max() if warmer else t_b.min())
+    y_arrow = bar_lo[0] + 0.3 * (bar_lo[1] - bar_lo[0])
+    ax_shift.plot([x_from, x_from], bar_lo, color="0.35", linestyle=":", linewidth=1.0)
+    ax_shift.annotate("", xy=(x_from - best_delta, y_arrow), xytext=(x_from, y_arrow),
+                      arrowprops=dict(arrowstyle="-|>", color=accent, linewidth=1.6,
+                                      shrinkA=0, shrinkB=1, mutation_scale=13))
+    ax_shift.text(x_from - best_delta / 2.0, bar_lo[0] + 0.72 * (bar_lo[1] - bar_lo[0]),
+                  f"{shift_abs} K", ha="center", va="center", fontsize=10)
+    ax_shift.set_yticks([sum(bar_lo) / 2.0, sum(bar_hi) / 2.0])
+    ax_shift.set_yticklabels([f"Sommer {y_b},\nverschoben", f"Sommer {y_a}"])
+    ax_shift.set_xlabel(f"Temperatur [°C] der Skala {y_a}")
+    ax_shift.set_title(f"2. Gegenprobe: Skala {y_b} um {shift_abs} K nach {word_dir} geschoben – "
+                       f"so decken sich beide Skalen am besten", fontsize=11, loc="left")
 
     for ax in (ax_raw, ax_shift):
         ax.set_xlim(x_lo, x_hi)
-        ax.set_ylim(-0.05, 2.05)
+        ax.set_ylim(-0.12, 2.12)
         ax.xaxis.set_major_locator(tck.MultipleLocator(5))
         ax.xaxis.set_minor_locator(tck.MultipleLocator(1))
-        ax.grid(True, axis="x", which="major", linestyle=":", alpha=0.5)
-    ax_shift.set_xlabel(f"Temperatur [°C] (Skala {y_a})")
 
-    # unten: Aehnlichkeit ueber der Verschiebung
-    ax_de.plot(deltas, mean_de, color="navy", linewidth=1.5)
-    ax_de.axvline(best_delta, color="crimson", linestyle="--", linewidth=1.2)
-    ax_de.plot([best_delta], [best_de], "o", color="crimson", zorder=5)
-    ax_de.annotate(f"Δt* = {best_delta:+.2f} K\nmittl. ΔE00 = {best_de:.2f}",
-                   xy=(best_delta, best_de), xytext=(10, 25),
-                   textcoords="offset points", fontsize=10, color="crimson")
-    ax_de.set_xlabel(f"Verschiebung Δt [K]  —  Vergleich {y_a}(t) mit {y_b}(t + Δt)")
-    ax_de.set_ylabel("mittlerer ΔE00")
-    ax_de.set_title("Aehnlichkeit der kontinuierlichen Skalen ueber der Verschiebung",
-                    fontsize=11, loc="left")
+    # Feld 3: mittlerer Farbabstand ueber der Verschiebung
+    de_zero = float(mean_de[np.argmin(np.abs(deltas))])
+    ax_de.plot(deltas, mean_de, color="gray", linewidth=1.8)
+    ax_de.axvline(best_delta, color=accent, linestyle=":", linewidth=1.2, alpha=0.8)
+    ax_de.plot([best_delta], [best_de], "o", color=accent, markersize=7, zorder=5)
+    y_top = float(np.nanmax(mean_de)) * 1.06
+    ax_de.annotate(f"kleinster Farbabstand bei Δt = {shift_signed} K\n"
+                   f"(mittlerer ΔE₀₀ = {_de_num(best_de)})",
+                   xy=(best_delta, 0.82 * y_top), xytext=(9 if warmer else -9, 0),
+                   textcoords="offset points", ha="left" if warmer else "right",
+                   va="center", fontsize=10)
+    if not np.isnan(de_zero):
+        ax_de.plot([0.0], [de_zero], "o", markerfacecolor="white", markeredgecolor="gray",
+                   markeredgewidth=1.5, markersize=7, zorder=5)
+        ax_de.annotate(f"ohne Verschiebung: ΔE₀₀ = {_de_num(de_zero)}", xy=(0.0, de_zero),
+                       xytext=(-9 if warmer else 9, -9), textcoords="offset points",
+                       ha="right" if warmer else "left", va="top", fontsize=10)
+    ax_de.set_ylim(0.0, y_top)
+    ax_de.xaxis.set_major_locator(tck.MultipleLocator(5))
+    ax_de.xaxis.set_minor_locator(tck.MultipleLocator(1))
+    ax_de.set_xlabel(f"Verschiebung Δt der Skala {y_b} gegenüber {y_a} [K]")
+    ax_de.set_ylabel("mittlerer Farbabstand ΔE₀₀")
+    ax_de.set_title(f"3. Herleitung: Bei Δt = {shift_signed} K ist der mittlere Farbabstand "
+                    f"beider Skalen am kleinsten", fontsize=11, loc="left")
     ax_de.grid(True, linestyle=":", alpha=0.5)
+
+    fig.suptitle(f"Sommerfarbskala der Tagesschau: {y_b} um {shift_abs} K "
+                 f"gegenüber {y_a} verschoben", fontsize=13)
 
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     plt.savefig(Path(output_dir) / filename, dpi=200, bbox_inches="tight")
