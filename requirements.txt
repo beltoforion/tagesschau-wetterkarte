@@ -1,7 +1,7 @@
 numpy
-Pillow
+scipy
 matplotlib
+Pillow
 colour-science
 opencv-python
-pytesseract
-scipy
+easyocr

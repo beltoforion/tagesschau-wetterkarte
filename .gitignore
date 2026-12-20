@@ -1,8 +1,13 @@
-
-.venv/*
-output/*
-*.png
+# Python
+.venv/
 __pycache__/
+
+# Heruntergeladene DWD-Rohdaten, werden bei Bedarf neu geladen
 cache/
-output_2025-2026 (Kopie)/*
-output_2025-2026/*
+
+# Von den Skripten erzeugte Ergebnisse (lassen sich jederzeit neu erzeugen).
+# Versioniert werden nur die ausdrücklich freigegebenen Dateien.
+ergebnisse/**
+!ergebnisse/**/
+!ergebnisse/maximaltemperaturen_diagramm.webp
+!ergebnisse/wetterkarten_2025-2026/scale_full_report.txt
